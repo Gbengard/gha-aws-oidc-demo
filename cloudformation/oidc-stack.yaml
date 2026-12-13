@@ -1,0 +1,90 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: GitHub Actions to AWS with OIDC. IAM OIDC provider, one IAM role, one S3 bucket.
+
+Parameters:
+  GitHubOwner:
+    Type: String
+    Default: Gbengard
+    Description: GitHub user or organization that owns the repo.
+  GitHubRepo:
+    Type: String
+    Default: gha-aws-oidc-demo
+    Description: Repository name.
+  AllowedBranch:
+    Type: String
+    Default: main
+    Description: Only this branch can assume the role.
+  CreateOidcProvider:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: Use false if this account already has the GitHub OIDC provider.
+  ExistingProviderArn:
+    Type: String
+    Default: ''
+    Description: Needed only when CreateOidcProvider is false.
+
+Conditions:
+  CreateProvider: !Equals [!Ref CreateOidcProvider, 'true']
+
+Resources:
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+      ThumbprintList:
+        - 6938fd4d98bab03faadb97b34396831e3780aea1
+
+  DemoBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub gha-oidc-demo-${AWS::AccountId}-${AWS::Region}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  GitHubActionsRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: gha-oidc-demo-role
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - CreateProvider
+                - !Ref GitHubOidcProvider
+                - !Ref ExistingProviderArn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOwner}/${GitHubRepo}:ref:refs/heads/${AllowedBranch}
+      Policies:
+        - PolicyName: gha-oidc-demo-s3
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub ${DemoBucket.Arn}/uploads/*
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt DemoBucket.Arn
+                Condition:
+                  StringLike:
+                    s3:prefix: uploads/*
+
+Outputs:
+  RoleArn:
+    Description: Put this in the GitHub repo variable AWS_ROLE_ARN.
+    Value: !GetAtt GitHubActionsRole.Arn
+  BucketName:
+    Value: !Ref DemoBucket

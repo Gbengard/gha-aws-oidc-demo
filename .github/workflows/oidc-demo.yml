@@ -1,0 +1,41 @@
+name: oidc-demo
+
+on:
+  push:
+    branches:
+      - main
+      - blocked-test
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+  BUCKET: gha-oidc-demo-${{ vars.AWS_ACCOUNT_ID }}-us-east-1
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+
+      - name: Get temporary AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6.2.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          role-session-name: gha-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Show who I am
+        run: aws sts get-caller-identity
+
+      - name: Upload a file
+        run: |
+          echo "run ${{ github.run_id }} on ${{ github.ref_name }}" > result.txt
+          aws s3 cp result.txt "s3://${BUCKET}/uploads/run-${{ github.run_id }}.txt"
+
+      - name: List the uploads
+        run: aws s3 ls "s3://${BUCKET}/uploads/"
