@@ -10,6 +10,14 @@ Parameters:
     Type: String
     Default: gha-aws-oidc-demo
     Description: Repository name.
+  GitHubOwnerId:
+    Type: String
+    Default: ''
+    Description: Numeric ID of the GitHub owner. Needed for repos created after 15 July 2026. Leave empty for older repos that send the name-only subject.
+  GitHubRepoId:
+    Type: String
+    Default: ''
+    Description: Numeric ID of the repository. Needed together with GitHubOwnerId.
   AllowedBranch:
     Type: String
     Default: main
@@ -26,6 +34,9 @@ Parameters:
 
 Conditions:
   CreateProvider: !Equals [!Ref CreateOidcProvider, 'true']
+  UseImmutableSubject: !And
+    - !Not [!Equals [!Ref GitHubOwnerId, '']]
+    - !Not [!Equals [!Ref GitHubRepoId, '']]
 
 Resources:
   GitHubOidcProvider:
@@ -66,7 +77,10 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubOwner}/${GitHubRepo}:ref:refs/heads/${AllowedBranch}
+                token.actions.githubusercontent.com:sub: !If
+                  - UseImmutableSubject
+                  - !Sub repo:${GitHubOwner}@${GitHubOwnerId}/${GitHubRepo}@${GitHubRepoId}:ref:refs/heads/${AllowedBranch}
+                  - !Sub repo:${GitHubOwner}/${GitHubRepo}:ref:refs/heads/${AllowedBranch}
       Policies:
         - PolicyName: gha-oidc-demo-s3
           PolicyDocument:
